@@ -81,6 +81,28 @@ function diasDe(t) {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Celda cuyo texto se copia al portapapeles con un clic (en edis no se puede copiar). */
+function celdaCopiable(texto) {
+  if (!texto) return celda('—');
+  const td = celda(texto, 'celda-copiable');
+  td.title = 'Clic para copiar';
+  td.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch {
+      const tmp = document.createElement('textarea');
+      tmp.value = texto;
+      document.body.appendChild(tmp);
+      tmp.select();
+      document.execCommand('copy');
+      tmp.remove();
+    }
+    mostrarEstado('exito', `Copiado: ${texto}`);
+  });
+  return td;
+}
+
 function celda(contenido, clase) {
   const td = document.createElement('td');
   if (clase) td.className = clase;
@@ -135,6 +157,11 @@ const VALOR_COLUMNA = {
     tipo: (t) => t.tipo || '',
     sector: (t) => sectorDe(t),
     dias: (t) => diasDe(t),
+    // dd/mm/aaaa se ordena como aaaammdd para que el orden sea de fechas, no de texto.
+    fecha: (t) => {
+      const m = String(t.fecha || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      return m ? `${m[3]}${m[2].padStart(2, '0')}${m[1].padStart(2, '0')}` : '';
+    },
     mi_estado: (t) => t.mi_estado || '',
     prioridad: (t) => t.prioridad || '',
     observacion: (t) => t.observacion || '',
@@ -265,6 +292,8 @@ function filaBandeja(t) {
     chip.textContent = String(dias);
     fila.appendChild(celda(chip));
   }
+
+  fila.appendChild(celdaCopiable(t.fecha));
 
   const sel = document.createElement('select');
   sel.className = 'sel-estado';

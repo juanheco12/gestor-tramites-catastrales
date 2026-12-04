@@ -128,7 +128,7 @@ class ExportService {
   /** Hoja principal con el formato de la bitácora DP TRAMITES. */
   _hojaBitacora(workbook, tramites, extrasPorTramite) {
     const hoja = workbook.addWorksheet('DP TRAMITES');
-    this._encabezado(hoja, ['RADICADO', 'TRAMITE', 'SECTOR', 'OBSERVACION', 'PRIORIDAD']);
+    this._encabezado(hoja, ['RADICADO', 'TRAMITE', 'SECTOR', 'OBSERVACION', 'PRIORIDAD', 'FECHA ASIGNACION']);
 
     const enBandeja = tramites.filter((t) => t.presente_en_bandeja);
     for (const t of enBandeja) {
@@ -139,6 +139,7 @@ class ExportService {
         sectorDesdeNpn(extra.npn),
         '', // observación: la escribe el usuario tras su estudio jurídico
         '', // prioridad: criterio del usuario
+        t.fecha ?? '',
       ]);
       fila.font = { name: 'Arial' };
     }
