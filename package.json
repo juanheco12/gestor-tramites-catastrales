@@ -9,7 +9,7 @@
     "postinstall": "electron-rebuild -f -w better-sqlite3",
     "sync:cli": "node scripts/sync-cli.js",
     "dist": "electron-builder --win",
-    "release": "electron-builder --win --publish always && node scripts/publicar-release.js"
+    "release": "node scripts/verificar-navegador.js && electron-builder --win --publish always && node scripts/publicar-release.js"
   },
   "author": "Juan Hernandez",
   "license": "MIT",
@@ -59,9 +59,9 @@
         "from": "C:/Users/Laptop HP 0100/AppData/Local/ms-playwright",
         "to": "ms-playwright",
         "filter": [
-          "chromium-*/**",
-          "chromium_headless_shell-*/**",
-          "winldd-*/**"
+          "chromium-1228/**",
+          "chromium_headless_shell-1228/**",
+          "winldd-1007/**"
         ]
       }
     ],
