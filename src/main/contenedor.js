@@ -12,6 +12,7 @@ const { BandejaSyncService } = require('../services/BandejaSyncService');
 const { ExportService } = require('../services/ExportService');
 const { BitacoraService } = require('../services/BitacoraService');
 const { ActaService } = require('../services/ActaService');
+const { InformeService } = require('../services/InformeService');
 const { MigracionTramiteService } = require('../services/MigracionTramiteService');
 
 /**
@@ -43,6 +44,7 @@ function crearContenedor() {
   });
 
   const actaService = new ActaService(config, logger);
+  const informeService = new InformeService(gestionRepository, config, logger);
   const exportService = new ExportService(tramiteRepository, config, logger, gestionRepository);
   const importService = new ImportService(database, tramiteRepository, gestionRepository, config, logger);
   const migracionService = new MigracionTramiteService(config, logger);
@@ -60,6 +62,7 @@ function crearContenedor() {
     syncService,
     exportService,
     actaService,
+    informeService,
     migracionService,
   };
 }

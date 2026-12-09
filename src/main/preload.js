@@ -34,6 +34,7 @@ const CANALES = {
   FOTOS_TERCERA_ABRIR: 'bandeja:fotos-tercera-abrir',
   EXTRAER_PREDIOS: 'bandeja:extraer-predios',
   ZONAS_PREDIOS: 'bandeja:zonas-predios',
+  INFORME_ACTIVIDADES: 'bandeja:informe-actividades',
 };
 
 contextBridge.exposeInMainWorld('bandejaApi', {
@@ -65,6 +66,7 @@ contextBridge.exposeInMainWorld('bandejaApi', {
   fotosTerceraAbrir: () => ipcRenderer.invoke(CANALES.FOTOS_TERCERA_ABRIR),
   extraerPredios: (opciones) => ipcRenderer.invoke(CANALES.EXTRAER_PREDIOS, opciones),
   zonasPredios: (opciones) => ipcRenderer.invoke(CANALES.ZONAS_PREDIOS, opciones),
+  informeActividades: (opciones) => ipcRenderer.invoke(CANALES.INFORME_ACTIVIDADES, opciones),
   appVersion: () => ipcRenderer.invoke(CANALES.APP_VERSION),
   appBuscarActualizacion: () => ipcRenderer.invoke(CANALES.APP_BUSCAR_ACTUALIZACION),
   onProgreso: (callback) => {

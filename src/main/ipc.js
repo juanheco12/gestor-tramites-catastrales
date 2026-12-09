@@ -35,6 +35,7 @@ const CANALES = {
   FOTOS_TERCERA_ABRIR: 'bandeja:fotos-tercera-abrir',
   EXTRAER_PREDIOS: 'bandeja:extraer-predios',
   ZONAS_PREDIOS: 'bandeja:zonas-predios',
+  INFORME_ACTIVIDADES: 'bandeja:informe-actividades',
 };
 
 /**
@@ -819,6 +820,29 @@ function registrarIpc(contenedor, obtenerVentana) {
       };
     } catch (error) {
       logger.error(`IPC consultar NPN: ${error.message}`);
+      return { ok: false, error: error.message };
+    }
+  });
+
+  /* ------------------------- informe de actividades ------------------------- */
+
+  ipcMain.handle(CANALES.INFORME_ACTIVIDADES, async (_evento, opciones = {}) => {
+    try {
+      const noProcede = [
+        ...new Set((opciones.noProcede || []).map(normalizarRadicado).filter(Boolean)),
+      ];
+      const { ruta, datos } = await contenedor.informeService.generar({ ...opciones, noProcede });
+      shell.openPath(ruta);
+      return {
+        ok: true,
+        ruta,
+        tramitados: datos.totalTramitado,
+        noProcede: datos.totalNoProcede,
+        enBandeja: datos.bandeja.length,
+        noProcedeSinUbicar: datos.noProcedeSinUbicar,
+      };
+    } catch (error) {
+      logger.error(`IPC informe de actividades: ${error.message}`);
       return { ok: false, error: error.message };
     }
   });
