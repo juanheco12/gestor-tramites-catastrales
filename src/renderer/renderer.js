@@ -835,17 +835,12 @@ document.getElementById('btn-informe-menu').addEventListener('click', () => {
   } catch {
     guardado = {};
   }
-  const hoy = new Date();
-  const mesActual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
   document.getElementById('informe-nombre').value = guardado.nombre || '';
   document.getElementById('informe-cedula').value = guardado.cedula || '';
-  // Por defecto, el año en curso hasta el mes actual (informe de fin de año).
-  document.getElementById('informe-desde').value = `${hoy.getFullYear()}-01`;
-  document.getElementById('informe-hasta').value = mesActual;
   informeEstado.textContent = '';
   informeEstado.style.color = '';
   modalInforme.classList.remove('oculto');
-  document.getElementById(guardado.nombre ? 'informe-desde' : 'informe-nombre').focus();
+  document.getElementById(guardado.nombre ? 'informe-observaciones' : 'informe-nombre').focus();
 });
 
 document.getElementById('informe-cancelar').addEventListener('click', () => {
@@ -856,16 +851,10 @@ document.getElementById('informe-generar').addEventListener('click', async () =>
   const boton = document.getElementById('informe-generar');
   const nombre = document.getElementById('informe-nombre').value.trim();
   const cedula = document.getElementById('informe-cedula').value.trim();
-  const desde = document.getElementById('informe-desde').value;
-  const hasta = document.getElementById('informe-hasta').value;
-  informeEstado.style.color = 'var(--color-error)';
   if (!nombre) {
+    informeEstado.style.color = 'var(--color-error)';
     informeEstado.textContent = 'Escriba a nombre de quién sale el informe.';
     document.getElementById('informe-nombre').focus();
-    return;
-  }
-  if (!desde || !hasta || desde > hasta) {
-    informeEstado.textContent = 'Revise el periodo: el mes inicial debe ser anterior o igual al final.';
     return;
   }
   try {
@@ -881,9 +870,6 @@ document.getElementById('informe-generar').addEventListener('click', async () =>
     const r = await window.bandejaApi.informeActividades({
       nombre,
       cedula,
-      desde,
-      hasta,
-      noProcede: radicadosDe(document.getElementById('informe-no-procede').value),
       observaciones: document.getElementById('informe-observaciones').value,
     });
     if (!r.ok) {
@@ -891,17 +877,9 @@ document.getElementById('informe-generar').addEventListener('click', async () =>
       informeEstado.textContent = `No se pudo generar: ${r.error}`;
       return;
     }
-    const partes = [
-      `Informe generado: ${r.tramitados} tramitado(s), ${r.noProcede} no procede, ${r.enBandeja} en bandeja.`,
-    ];
-    if (r.noProcedeSinUbicar.length > 0) {
-      informeEstado.style.color = 'var(--color-error)';
-      partes.push(
-        `Estos radicados no aparecen enviados en el periodo y no se contaron: ${r.noProcedeSinUbicar.join(', ')}.`
-      );
-    }
-    informeEstado.textContent = partes.join(' ');
-    mostrarEstado('exito', `${partes[0]} Archivo: ${r.ruta}`);
+    const resumen = `Informe generado: ${r.enBandeja} trámite(s) en bandeja de ${r.tipos} tipo(s).`;
+    informeEstado.textContent = resumen;
+    mostrarEstado('exito', `${resumen} Archivo: ${r.ruta}`);
   } finally {
     boton.disabled = false;
   }

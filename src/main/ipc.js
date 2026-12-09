@@ -828,19 +828,13 @@ function registrarIpc(contenedor, obtenerVentana) {
 
   ipcMain.handle(CANALES.INFORME_ACTIVIDADES, async (_evento, opciones = {}) => {
     try {
-      const noProcede = [
-        ...new Set((opciones.noProcede || []).map(normalizarRadicado).filter(Boolean)),
-      ];
-      const { ruta, datos } = await contenedor.informeService.generar({ ...opciones, noProcede });
+      const { ruta, datos } = await contenedor.informeService.generar({
+        nombre: opciones.nombre,
+        cedula: opciones.cedula,
+        observaciones: opciones.observaciones,
+      });
       shell.openPath(ruta);
-      return {
-        ok: true,
-        ruta,
-        tramitados: datos.totalTramitado,
-        noProcede: datos.totalNoProcede,
-        enBandeja: datos.bandeja.length,
-        noProcedeSinUbicar: datos.noProcedeSinUbicar,
-      };
+      return { ok: true, ruta, enBandeja: datos.total, tipos: datos.porClase.length };
     } catch (error) {
       logger.error(`IPC informe de actividades: ${error.message}`);
       return { ok: false, error: error.message };

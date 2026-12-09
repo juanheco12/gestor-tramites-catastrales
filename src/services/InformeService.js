@@ -40,79 +40,25 @@ function isoDeFechaBandeja(fecha) {
 }
 
 /**
- * Un trámite enviado "no procede" cuando se mandó a jurídica: el mismo
- * criterio que usa la ficha (la palabra jurídica o "no procede" en la
- * observación, el seguimiento o el análisis).
+ * Cifras del informe de cierre: SOLO lo que queda hoy en la bandeja.
+ * - porClase: cantidad de trámites pendientes por tipo de trámite.
  */
-function esNoProcede(t) {
-  const texto = normalizar(`${t.observacion || ''} ${t.estado_seguimiento || ''} ${t.analisis || ''}`);
-  return texto.includes('JURIDIC') || texto.includes('NO PROCEDE');
-}
-
-/**
- * Cifras del informe para el periodo [desde, hasta] (AAAA-MM, inclusive).
- * - Realizados: trámites con fecha de envío en el periodo.
- * - Asignados: trámites con fecha de asignación (bandeja) en el periodo.
- * - Bandeja al cierre: los que siguen hoy en la bandeja.
- */
-function calcularInforme(tramites, desde, hasta, noProcedeIndicados = []) {
-  const enPeriodo = (iso) => iso && iso.slice(0, 7) >= desde && iso.slice(0, 7) <= hasta;
-  // Al salir de la bandeja el trámite queda con observación "OK": la marca de
-  // jurídica se pierde, así que el usuario puede indicar a mano cuáles no
-  // procedieron.
-  const indicados = new Set(noProcedeIndicados);
-
-  const realizados = tramites
-    .filter((t) => enPeriodo(String(t.fecha_envio || '').slice(0, 10)))
-    .map((t) => ({
-      ...t,
-      clase: claseDe(t.tipo),
-      noProcede: esNoProcede(t) || indicados.has(t.numero_tramite),
-    }));
-  const vistos = new Set(realizados.map((t) => t.numero_tramite));
-  const noProcedeSinUbicar = [...indicados].filter((r) => !vistos.has(r));
-
-  const porClase = new Map();
-  for (const t of realizados) {
-    const fila = porClase.get(t.clase) || { clase: t.clase, tramitado: 0, noProcede: 0 };
-    if (t.noProcede) fila.noProcede++;
-    else fila.tramitado++;
-    porClase.set(t.clase, fila);
-  }
-  const tabla = [...porClase.values()].sort((a, b) => a.clase.localeCompare(b.clase, 'es'));
-
-  const meses = [];
-  for (let [a, m] = desde.split('-').map(Number); `${a}-${String(m).padStart(2, '0')}` <= hasta; ) {
-    meses.push(`${a}-${String(m).padStart(2, '0')}`);
-    m++;
-    if (m > 12) { m = 1; a++; }
-  }
-  const porMes = meses.map((mes) => {
-    const delMes = realizados.filter((t) => String(t.fecha_envio).slice(0, 7) === mes);
-    return {
-      mes,
-      asignados: tramites.filter((t) => isoDeFechaBandeja(t.fecha).slice(0, 7) === mes).length,
-      tramitados: delMes.filter((t) => !t.noProcede).length,
-      noProcede: delMes.filter((t) => t.noProcede).length,
-    };
-  });
-
+function calcularInforme(tramites) {
   const bandeja = tramites
     .filter((t) => t.presente_en_bandeja)
     .map((t) => ({ ...t, clase: claseDe(t.tipo), asignacion: isoDeFechaBandeja(t.fecha) }))
     .sort((a, b) => (a.asignacion || '9999').localeCompare(b.asignacion || '9999') ||
       String(a.numero_tramite).localeCompare(String(b.numero_tramite), 'es', { numeric: true }));
 
-  return {
-    desde,
-    hasta,
-    tabla,
-    porMes,
-    bandeja,
-    totalTramitado: tabla.reduce((s, f) => s + f.tramitado, 0),
-    totalNoProcede: tabla.reduce((s, f) => s + f.noProcede, 0),
-    noProcedeSinUbicar,
+  const contar = (clave) => {
+    const mapa = new Map();
+    for (const t of bandeja) mapa.set(clave(t), (mapa.get(clave(t)) || 0) + 1);
+    return mapa;
   };
+  const porClase = [...contar((t) => t.clase).entries()]
+    .map(([clase, cantidad]) => ({ clase, cantidad }))
+    .sort((a, b) => b.cantidad - a.cantidad || a.clase.localeCompare(b.clase, 'es'));
+  return { bandeja, porClase, total: bandeja.length };
 }
 
 /* ------------------------- piezas de Word (WordprocessingML) ------------------------- */
@@ -138,23 +84,27 @@ function rPr({ negrita = false } = {}) {
  * Párrafo. `partes` es texto o una lista de [texto, negrita] para mezclar,
  * como en el informe original (cifras y meses en negrita).
  */
-function parrafo(partes, { alinear = 'both', negrita = false } = {}) {
+function parrafo(partes, { alinear = 'both', negrita = false, conSiguiente = false } = {}) {
   const lista = Array.isArray(partes) ? partes : [[partes, negrita]];
   const runs = lista
     .filter(([t]) => t !== '' && t != null)
     .map(([t, b]) => `<w:r>${rPr({ negrita: b })}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`)
     .join('');
-  return `<w:p><w:pPr><w:spacing w:after="0"/><w:jc w:val="${alinear}"/>${rPr({ negrita })}</w:pPr>${runs}</w:p>`;
+  const junto = conSiguiente ? '<w:keepNext/>' : '';
+  return `<w:p><w:pPr>${junto}<w:spacing w:after="0"/><w:jc w:val="${alinear}"/>${rPr({ negrita })}</w:pPr>${runs}</w:p>`;
 }
 
-const vacio = () => parrafo('');
+const vacio = (conSiguiente = false) => parrafo('', { conSiguiente });
 
-function celda(texto, { ancho, negrita = false, alinear = 'center', bordes = '' }) {
+/** Frase que presenta una tabla: no se queda sola al pie de una página. */
+const introduccion = (partes) => [parrafo(partes, { conSiguiente: true }), vacio(true)];
+
+function celda(texto, { ancho, negrita = false, alinear = 'center', bordes = '', conSiguiente = false }) {
   return (
     `<w:tc><w:tcPr><w:tcW w:w="${ancho}" w:type="dxa"/>` +
     (bordes ? `<w:tcBorders>${bordes}</w:tcBorders>` : '') +
     '<w:vAlign w:val="center"/></w:tcPr>' +
-    `<w:p><w:pPr><w:spacing w:after="0"/><w:jc w:val="${alinear}"/>${rPr({ negrita })}</w:pPr>` +
+    `<w:p><w:pPr>${conSiguiente ? '<w:keepNext/>' : ''}<w:spacing w:after="0"/><w:jc w:val="${alinear}"/>${rPr({ negrita })}</w:pPr>` +
     (texto !== '' && texto != null
       ? `<w:r>${rPr({ negrita })}<w:t xml:space="preserve">${esc(texto)}</w:t></w:r>`
       : '') +
@@ -185,6 +135,7 @@ function tabla(anchos, encabezado, filas, total, { alinear = [], titulo = '' } =
           negrita: Boolean(extra.negrita),
           alinear: alinear[i] || 'center',
           bordes: extra.bordes || '',
+          conSiguiente: Boolean(extra.conSiguiente),
         })
       )
       .join('') +
@@ -203,26 +154,11 @@ function tabla(anchos, encabezado, filas, total, { alinear = [], titulo = '' } =
     xml += fila([titulo, ...anchos.slice(1).map(() => '')], { negrita: true, encabezado: true });
   }
   xml += fila(encabezado, { negrita: true, bordes: linea('bottom'), encabezado: true });
-  for (const f of filas) xml += fila(f, { ceroVacio: true });
+  filas.forEach((f, i) => {
+    xml += fila(f, { ceroVacio: true, conSiguiente: Boolean(total) && i === filas.length - 1 });
+  });
   if (total) xml += fila(total, { negrita: true, bordes: linea('top') });
   return `${xml}</w:tbl>`;
-}
-
-function nombreMes(mes) {
-  const [a, m] = mes.split('-').map(Number);
-  return `${MESES[m - 1]} de ${a}`;
-}
-
-function textoPeriodo(desde, hasta) {
-  if (desde === hasta) return { pre: 'Para el mes de ', periodo: nombreMes(desde) };
-  const [ad] = desde.split('-');
-  const [ah] = hasta.split('-');
-  const ini = MESES[Number(desde.split('-')[1]) - 1];
-  const fin = MESES[Number(hasta.split('-')[1]) - 1];
-  return {
-    pre: 'Durante el periodo comprendido entre ',
-    periodo: ad === ah ? `${ini} y ${fin} de ${ah}` : `${ini} de ${ad} y ${fin} de ${ah}`,
-  };
 }
 
 /** "1003393612" -> "1.003.393.612" (si ya trae puntos se deja). */
@@ -232,95 +168,80 @@ function formatoCedula(cedula) {
   return solo.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
+function fechaLarga(fecha) {
+  return `${fecha.getDate()} de ${MESES[fecha.getMonth()]} de ${fecha.getFullYear()}`;
+}
+
+const fechaCorta = (iso) => (iso ? iso.split('-').reverse().join('/') : 'sin fecha');
+
 /** Arma el cuerpo del documento (todo lo que va entre el membrete y el pie). */
-function cuerpoInforme(d, { nombre, cedula, observaciones = '' }) {
-  const total = d.totalTramitado + d.totalNoProcede;
-  const { pre, periodo } = textoPeriodo(d.desde, d.hasta);
+function cuerpoInforme(d, { nombre, cedula, observaciones = '', fechaCorte = new Date() }) {
+  const n = d.total;
   const partes = [];
+  const titulo = (t) => partes.push(parrafo(t, { alinear: 'center', negrita: true }));
 
   partes.push(vacio());
-  partes.push(parrafo('INFORME DE TRAMITES REALIZADOS Y ASIGNADOS', { alinear: 'center', negrita: true }));
+  titulo('INFORME DE TRÁMITES ASIGNADOS PENDIENTES EN BANDEJA');
   partes.push(vacio());
 
-  const s = total === 1 ? '' : 's';
-  partes.push(
-    parrafo(
-      d.totalNoProcede > 0
-        ? [
-            [pre, false],
-            [periodo, true],
-            [' se estudiaron ', false],
-            [String(total), true],
-            [` trámite${s}, de los cuales `, false],
-            [String(d.totalTramitado), true],
-            [' fueron ejecutados y enviados a revisión y ', false],
-            [String(d.totalNoProcede), true],
-            [' se enviaron a jurídica por no procedencia, como se evidencia en la siguiente tabla:', false],
-          ]
-        : [
-            [pre, false],
-            [periodo, true],
-            [' se estudiaron, ejecutaron y enviaron a revisión ', false],
-            [String(total), true],
-            [` trámite${s}, como se evidencia en la siguiente tabla:`, false],
-          ]
-    )
-  );
-  partes.push(vacio());
-  partes.push(
-    tabla(
-      [4000, 1550, 1550, 1700],
-      ['MUTACION', 'TRAMITADO', 'NO PROCEDE', 'Total general'],
-      d.tabla.map((f) => [f.clase, f.tramitado, f.noProcede, f.tramitado + f.noProcede]),
-      ['Total general', d.totalTramitado, d.totalNoProcede, total],
-      { titulo: 'TIPO DE RADICADO' }
-    )
-  );
-  partes.push(vacio());
-
-  if (d.porMes.length > 1) {
-    partes.push(parrafo('A continuación, se relaciona por mes la cantidad de trámites asignados y realizados:'));
-    partes.push(vacio());
-    const sum = (k) => d.porMes.reduce((s, m) => s + m[k], 0);
+  if (n === 0) {
+    partes.push(
+      parrafo([
+        ['Para el cierre del aplicativo, con corte al ', false],
+        [fechaLarga(fechaCorte), true],
+        [', no quedaron trámites pendientes en la bandeja de asignaciones.', false],
+      ])
+    );
+  } else {
+    partes.push(
+      parrafo([
+        ['Para el cierre del aplicativo, con corte al ', false],
+        [fechaLarga(fechaCorte), true],
+        [', quedaron en la bandeja de asignaciones ', false],
+        [String(n), true],
+        [` trámite${n === 1 ? '' : 's'} pendiente${n === 1 ? '' : 's'} por ejecutar, los cuales se discriminan por tipo de trámite en la siguiente tabla:`, false],
+      ], { conSiguiente: true })
+    );
+    partes.push(vacio(true));
     partes.push(
       tabla(
-        [2350, 1600, 1650, 1600, 1600],
-        ['MES', 'ASIGNADOS', 'TRAMITADOS', 'NO PROCEDE', 'REALIZADOS'],
-        d.porMes.map((m) => {
-          const nombreM = nombreMes(m.mes);
-          return [nombreM[0].toUpperCase() + nombreM.slice(1), m.asignados, m.tramitados, m.noProcede, m.tramitados + m.noProcede];
-        }),
-        ['Total general', sum('asignados'), sum('tramitados'), sum('noProcede'), sum('tramitados') + sum('noProcede')],
-        { alinear: ['left'] }
+        [5200, 1800],
+        ['TIPO DE TRÁMITE', 'CANTIDAD'],
+        d.porClase.map((c) => [c.clase, c.cantidad]),
+        ['Total general', n]
       )
     );
     partes.push(vacio());
-  }
 
-  const n = d.bandeja.length;
-  if (n === 0) {
-    partes.push(parrafo('Para el cierre del aplicativo no quedaron trámites pendientes en la bandeja de asignaciones.'));
-  } else {
-    const porClase = new Map();
-    for (const t of d.bandeja) porClase.set(t.clase, (porClase.get(t.clase) || 0) + 1);
-    const resumen = [...porClase.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'))
-      .map(([c, k]) => `${k} de ${c}`);
-    const enumerar = resumen.length > 1 ? `${resumen.slice(0, -1).join(', ')} y ${resumen[resumen.length - 1]}` : resumen[0];
-    partes.push(
-      parrafo([
-        ['Para el cierre del aplicativo quedaron ', false],
-        [String(n), true],
-        [` trámite${n === 1 ? '' : 's'} en la bandeja de asignaciones (${enumerar}), los cuales se relacionan a continuación con su fecha de asignación:`, false],
-      ])
-    );
+    // Lectura de la tabla: qué tipos concentran la bandeja.
+    const top = d.porClase.slice(0, Math.min(3, d.porClase.length));
+    const pct = (k) => `${Math.round((k / n) * 100)} %`;
+    if (d.porClase.length === 1) {
+      partes.push(parrafo([['La totalidad de los trámites pendientes corresponde a ', false], [top[0].clase, true], ['.', false]]));
+    } else {
+      const piezas = [['La mayor parte de los trámites pendientes corresponde a ', false]];
+      top.forEach((c, i) => {
+        if (i > 0) piezas.push([i === top.length - 1 ? ' y ' : ', ', false]);
+        piezas.push([c.clase, true], [` con ${c.cantidad} (${pct(c.cantidad)})`, false]);
+      });
+      const resto = n - top.reduce((s, c) => s + c.cantidad, 0);
+      piezas.push([
+        resto > 0
+          ? `; los ${resto} restantes se reparten entre los demás tipos de trámite.`
+          : '.',
+        false,
+      ]);
+      partes.push(parrafo(piezas));
+    }
     partes.push(vacio());
-    const fecha = (iso) => (iso ? iso.split('-').reverse().join('/') : '—');
+
+    // Detalle completo.
+    partes.push(...introduccion('A continuación, se relacionan los trámites pendientes en la bandeja de asignaciones:'));
     partes.push(
       tabla(
         [600, 1400, 4000, 2800],
-        ['N°', 'RADICADO', 'CLASE', 'FECHA DE ASIGNACIÓN'],
-        d.bandeja.map((t, i) => [i + 1, t.numero_tramite, t.clase, fecha(t.asignacion)]),
+        ['N°', 'RADICADO', 'TIPO DE TRÁMITE', 'FECHA DE ASIGNACIÓN'],
+        d.bandeja.map((t, i) => [i + 1, t.numero_tramite, t.clase, fechaCorta(t.asignacion)]),
         ['', 'Total', '', n],
         { alinear: ['center', 'center', 'left', 'center'] }
       )
@@ -328,7 +249,7 @@ function cuerpoInforme(d, { nombre, cedula, observaciones = '' }) {
   }
 
   const extra = String(observaciones || '')
-    .split(/\r?\n\s*\r?\n|\r?\n/)
+    .split(/\r?\n/)
     .map((p) => p.trim())
     .filter(Boolean);
   for (const p of extra) {
@@ -366,14 +287,10 @@ class InformeService {
   }
 
   /**
-   * @param {{nombre: string, cedula?: string, desde: string, hasta: string, observaciones?: string}} opciones
+   * @param {{nombre: string, cedula?: string, observaciones?: string}} opciones
    * @returns {Promise<{ruta: string, datos: object}>}
    */
   async generar(opciones) {
-    const { desde, hasta } = opciones;
-    if (!/^\d{4}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}$/.test(hasta) || desde > hasta) {
-      throw new Error('El periodo no es válido: el mes inicial debe ser anterior o igual al final.');
-    }
     if (!String(opciones.nombre || '').trim()) {
       throw new Error('Escriba a nombre de quién sale el informe.');
     }
@@ -381,27 +298,17 @@ class InformeService {
       throw new Error(`No se encontró la plantilla del informe en ${this.rutaPlantilla}.`);
     }
 
-    const datos = calcularInforme(
-      this.gestion.listarConGestion({ limite: 100000 }),
-      desde,
-      hasta,
-      opciones.noProcede || []
-    );
+    const datos = calcularInforme(this.gestion.listarConGestion({ limite: 100000 }));
+    const fechaCorte = opciones.fechaCorte || new Date();
     const JSZip = require('jszip');
     const zip = await JSZip.loadAsync(fs.readFileSync(this.rutaPlantilla));
     const doc = await zip.file('word/document.xml').async('string');
-    zip.file('word/document.xml', doc.replace('{{CUERPO}}', cuerpoInforme(datos, opciones)));
+    zip.file('word/document.xml', doc.replace('{{CUERPO}}', cuerpoInforme(datos, { ...opciones, fechaCorte })));
 
     fs.mkdirSync(this.carpetaSalida, { recursive: true });
-    const nombreArchivo =
-      desde === hasta
-        ? `Informe de actividades ${nombreMes(desde)}.docx`
-        : `Informe de actividades ${desde} a ${hasta}.docx`;
-    const ruta = await this._escribir(zip, path.join(this.carpetaSalida, nombreArchivo));
-    this.logger.info(
-      `Informe de actividades generado: ${ruta} (${datos.totalTramitado} tramitados, ` +
-        `${datos.totalNoProcede} no procede, ${datos.bandeja.length} en bandeja)`
-    );
+    const sello = `${fechaCorte.getFullYear()}-${String(fechaCorte.getMonth() + 1).padStart(2, '0')}-${String(fechaCorte.getDate()).padStart(2, '0')}`;
+    const ruta = await this._escribir(zip, path.join(this.carpetaSalida, `Informe de tramites en bandeja ${sello}.docx`));
+    this.logger.info(`Informe de bandeja generado: ${ruta} (${datos.total} trámites)`);
     return { ruta, datos };
   }
 

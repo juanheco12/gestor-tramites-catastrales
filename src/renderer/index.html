@@ -358,10 +358,9 @@
       <h2>Informe de actividades</h2>
       <p class="modal-texto">
         Arma el Word en el formato GA-FT-018 (membrete de edis y essent) con los
-        datos del sistema: la tabla de trámites realizados por clase, la
-        relación por mes de asignados y realizados, y los trámites que quedan
-        en la bandeja con su fecha de asignación. Sincronice antes para que la
-        bandeja esté al día.
+        trámites que quedan hoy en su bandeja: el conteo por tipo de trámite y
+        la relación completa con su fecha de asignación. Sincronice antes para
+        que la bandeja esté al día.
       </p>
       <div class="ficha-campos">
         <label>A nombre de
@@ -370,20 +369,10 @@
         <label>Cédula
           <input id="informe-cedula" type="text" placeholder="1003393612" />
         </label>
-        <label>Desde el mes
-          <input id="informe-desde" type="month" />
-        </label>
-        <label>Hasta el mes
-          <input id="informe-hasta" type="month" />
-        </label>
       </div>
-      <label>Radicados que no procedieron (enviados a jurídica)
-        <textarea id="informe-no-procede" rows="3"
-          placeholder="Uno por línea o separados por coma. Al salir de la bandeja el sistema los deja como enviados normales: indíquelos aquí para que cuenten como NO PROCEDE."></textarea>
-      </label>
-      <label>Texto adicional (opcional, va debajo de las tablas)
+      <label>Texto adicional (opcional, va antes de la firma)
         <textarea id="informe-observaciones" rows="4"
-          placeholder="Por ejemplo: labores de campo, días sin envío por directriz de la coordinación, etc. Cada línea es un párrafo."></textarea>
+          placeholder="Por ejemplo: trámites que requieren visita, labores de campo, etc. Cada línea es un párrafo."></textarea>
       </label>
       <p id="informe-estado" class="modal-nota"></p>
       <div class="modal-botones">
