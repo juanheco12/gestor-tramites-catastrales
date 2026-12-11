@@ -39,6 +39,15 @@ function isoDeFechaBandeja(fecha) {
   return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
 }
 
+/** NPN que la bandeja de edis trae en su columna NPN (guardado en datos_extra). */
+function npnDe(t) {
+  try {
+    return String(JSON.parse(t.datos_extra || '{}').npn || '').trim();
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Cifras del informe de cierre: SOLO lo que queda hoy en la bandeja.
  * - porClase: cantidad de trámites pendientes por tipo de trámite.
@@ -46,7 +55,7 @@ function isoDeFechaBandeja(fecha) {
 function calcularInforme(tramites) {
   const bandeja = tramites
     .filter((t) => t.presente_en_bandeja)
-    .map((t) => ({ ...t, clase: claseDe(t.tipo), asignacion: isoDeFechaBandeja(t.fecha) }))
+    .map((t) => ({ ...t, clase: claseDe(t.tipo), asignacion: isoDeFechaBandeja(t.fecha), npn: npnDe(t) }))
     .sort((a, b) => (a.asignacion || '9999').localeCompare(b.asignacion || '9999') ||
       String(a.numero_tramite).localeCompare(String(b.numero_tramite), 'es', { numeric: true }));
 
@@ -72,11 +81,11 @@ function esc(texto) {
 }
 
 /** Formato del cuerpo del informe original: Arial 10, negro. */
-function rPr({ negrita = false } = {}) {
+function rPr({ negrita = false, tamano = 20 } = {}) {
   return (
     '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>' +
     (negrita ? '<w:b/><w:bCs/>' : '') +
-    '<w:color w:val="000000"/><w:sz w:val="20"/><w:szCs w:val="20"/><w:lang w:val="es-CO"/></w:rPr>'
+    `<w:color w:val="000000"/><w:sz w:val="${tamano}"/><w:szCs w:val="${tamano}"/><w:lang w:val="es-CO"/></w:rPr>`
   );
 }
 
@@ -99,14 +108,14 @@ const vacio = (conSiguiente = false) => parrafo('', { conSiguiente });
 /** Frase que presenta una tabla: no se queda sola al pie de una página. */
 const introduccion = (partes) => [parrafo(partes, { conSiguiente: true }), vacio(true)];
 
-function celda(texto, { ancho, negrita = false, alinear = 'center', bordes = '', conSiguiente = false }) {
+function celda(texto, { ancho, negrita = false, alinear = 'center', bordes = '', conSiguiente = false, tamano = 20 }) {
   return (
     `<w:tc><w:tcPr><w:tcW w:w="${ancho}" w:type="dxa"/>` +
     (bordes ? `<w:tcBorders>${bordes}</w:tcBorders>` : '') +
     '<w:vAlign w:val="center"/></w:tcPr>' +
-    `<w:p><w:pPr>${conSiguiente ? '<w:keepNext/>' : ''}<w:spacing w:after="0"/><w:jc w:val="${alinear}"/>${rPr({ negrita })}</w:pPr>` +
+    `<w:p><w:pPr>${conSiguiente ? '<w:keepNext/>' : ''}<w:spacing w:after="0"/><w:jc w:val="${alinear}"/>${rPr({ negrita, tamano })}</w:pPr>` +
     (texto !== '' && texto != null
-      ? `<w:r>${rPr({ negrita })}<w:t xml:space="preserve">${esc(texto)}</w:t></w:r>`
+      ? `<w:r>${rPr({ negrita, tamano })}<w:t xml:space="preserve">${esc(texto)}</w:t></w:r>`
       : '') +
     '</w:p></w:tc>'
   );
@@ -122,7 +131,7 @@ function celda(texto, { ancho, negrita = false, alinear = 'center', bordes = '',
  * @param {Array<string|number>|null} total
  * @param {{alinear?: string[], titulo?: string}} [opciones]
  */
-function tabla(anchos, encabezado, filas, total, { alinear = [], titulo = '' } = {}) {
+function tabla(anchos, encabezado, filas, total, { alinear = [], titulo = '', tamano = 20 } = {}) {
   const linea = (lado) => `<w:${lado} w:val="single" w:sz="8" w:space="0" w:color="${AZUL_TABLA}"/>`;
   const fila = (valores, extra = {}) =>
     // Filas que no se parten entre páginas; el encabezado se repite en cada
@@ -136,6 +145,7 @@ function tabla(anchos, encabezado, filas, total, { alinear = [], titulo = '' } =
           alinear: alinear[i] || 'center',
           bordes: extra.bordes || '',
           conSiguiente: Boolean(extra.conSiguiente),
+          tamano,
         })
       )
       .join('') +
@@ -239,11 +249,11 @@ function cuerpoInforme(d, { nombre, cedula, observaciones = '', fechaCorte = new
     partes.push(...introduccion('A continuación, se relacionan los trámites pendientes en la bandeja de asignaciones:'));
     partes.push(
       tabla(
-        [600, 1400, 4000, 2800],
-        ['N°', 'RADICADO', 'TIPO DE TRÁMITE', 'FECHA DE ASIGNACIÓN'],
-        d.bandeja.map((t, i) => [i + 1, t.numero_tramite, t.clase, fechaCorta(t.asignacion)]),
-        ['', 'Total', '', n],
-        { alinear: ['center', 'center', 'left', 'center'] }
+        [450, 1150, 2550, 3200, 1450],
+        ['N°', 'RADICADO', 'TIPO DE TRÁMITE', 'NPN', 'FECHA DE ASIGNACIÓN'],
+        d.bandeja.map((t, i) => [i + 1, t.numero_tramite, t.clase, t.npn || '—', fechaCorta(t.asignacion)]),
+        ['', 'Total', '', '', n],
+        { alinear: ['center', 'center', 'left', 'center', 'center'], tamano: 18 }
       )
     );
   }
@@ -330,4 +340,4 @@ class InformeService {
   }
 }
 
-module.exports = { InformeService, calcularInforme, claseDe, cuerpoInforme };
+module.exports = { InformeService, calcularInforme, claseDe, cuerpoInforme, npnDe };

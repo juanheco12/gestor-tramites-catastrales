@@ -96,7 +96,35 @@ class BrowserManager {
    * @returns {Promise<import('playwright').Page>}
    */
   async abrirBandejaAutenticada({ interactivo = true } = {}) {
-    const { url, selectors, loginManualTimeoutMs } = this.config.bandeja;
+    return this.abrirEdisAutenticado({ interactivo, destino: this._destinoBandeja() });
+  }
+
+  /**
+   * Igual que abrirBandejaAutenticada, pero la sesión se verifica en
+   * "Consulta trámite" y no en la bandeja: así las consultas de trámites
+   * (NPN, actas) siguen funcionando aunque el usuario ya no tenga permiso
+   * para ver la bandeja.
+   */
+  async abrirConsultaAutenticada({ interactivo = true } = {}) {
+    const url = this.config.consultaTramite && this.config.consultaTramite.url;
+    if (!url) return this.abrirBandejaAutenticada({ interactivo });
+    return this.abrirEdisAutenticado({
+      interactivo,
+      destino: { url, listo: "input[type='text'], input[type='image'], select", nombre: 'consulta de trámites' },
+    });
+  }
+
+  _destinoBandeja() {
+    return { url: this.config.bandeja.url, listo: this.config.bandeja.selectors.tabla, nombre: 'bandeja' };
+  }
+
+  /**
+   * Página `destino.url` con sesión iniciada. `destino.listo` es el selector
+   * que indica que la página cargó con sesión (en la bandeja, su tabla).
+   */
+  async abrirEdisAutenticado({ interactivo = true, destino = this._destinoBandeja() } = {}) {
+    const { url } = destino;
+    const { loginManualTimeoutMs } = this.config.bandeja;
     const timeout = this.config.browser.timeoutMs;
 
     const headlessInicial = interactivo ? this.config.browser.headless : true;
@@ -105,7 +133,7 @@ class BrowserManager {
 
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
 
-    if (!(await this._requiereLogin(page))) {
+    if (!(await this._requiereLogin(page, destino))) {
       this.sesionValidada = true;
       await this._guardarCookies();
       return page;
@@ -116,7 +144,7 @@ class BrowserManager {
     const credencialesGuardadas = this.credenciales ? this.credenciales.obtener() : null;
     if (credencialesGuardadas) {
       this.logger.info('Sesión vencida: iniciando sesión automáticamente...');
-      const exito = await this._loginAutomatico(page, credencialesGuardadas);
+      const exito = await this._loginAutomatico(page, credencialesGuardadas, destino);
       if (exito) {
         this.logger.info('Login automático exitoso.');
         this.sesionValidada = true;
@@ -154,7 +182,7 @@ class BrowserManager {
       page = context.pages()[0] || (await context.newPage());
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
 
-      const exito = await this._esperarLoginManual(page);
+      const exito = await this._esperarLoginManual(page, destino);
       if (!exito) {
         throw new ErrorNoReintentable(
           `Login manual no completado en ${Math.round(loginManualTimeoutMs / 60000)} minutos. ` +
@@ -180,8 +208,9 @@ class BrowserManager {
    * @param {import('playwright').Page} page
    * @returns {Promise<boolean>} true si la bandeja quedó visible
    */
-  async _esperarLoginManual(page) {
-    const { url, selectors, loginManualTimeoutMs } = this.config.bandeja;
+  async _esperarLoginManual(page, destino = this._destinoBandeja()) {
+    const { url, listo } = destino;
+    const { loginManualTimeoutMs } = this.config.bandeja;
     const timeout = this.config.browser.timeoutMs;
     const rutaEsperada = new URL(url).pathname.toLowerCase();
     const limite = Date.now() + loginManualTimeoutMs;
@@ -193,7 +222,7 @@ class BrowserManager {
       try {
         const rutaActual = new URL(page.url()).pathname.toLowerCase();
         if (rutaActual === rutaEsperada) {
-          await page.waitForSelector(selectors.tabla, { timeout, state: 'visible' });
+          await page.waitForSelector(listo, { timeout, state: 'visible' });
           return true;
         }
       } catch {
@@ -221,7 +250,7 @@ class BrowserManager {
       try {
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
         if (new URL(page.url()).pathname.toLowerCase() === rutaEsperada) {
-          await page.waitForSelector(selectors.tabla, { timeout, state: 'visible' });
+          await page.waitForSelector(listo, { timeout, state: 'visible' });
           return true;
         }
       } catch (error) {
@@ -246,9 +275,9 @@ class BrowserManager {
    * @param {{usuario: string, clave: string}} credenciales
    * @returns {Promise<boolean>} true si la bandeja quedó accesible
    */
-  async _loginAutomatico(page, credenciales) {
+  async _loginAutomatico(page, credenciales, destino = this._destinoBandeja()) {
     for (let intento = 1; intento <= 2; intento++) {
-      const exito = await this._intentarLoginAutomatico(page, credenciales);
+      const exito = await this._intentarLoginAutomatico(page, credenciales, destino);
       if (exito) return true;
       if (intento === 1) {
         this.logger.warn('Login automático: primer intento sin confirmar sesión, reintentando...');
@@ -259,8 +288,9 @@ class BrowserManager {
   }
 
   /** Un intento completo de login automático (usado por _loginAutomatico, que reintenta). */
-  async _intentarLoginAutomatico(page, credenciales) {
-    const { url, selectors } = this.config.bandeja;
+  async _intentarLoginAutomatico(page, credenciales, destino = this._destinoBandeja()) {
+    const { url } = destino;
+    const { selectors } = this.config.bandeja;
     const login = selectors.login || {};
     const timeout = this.config.browser.timeoutMs;
 
@@ -301,12 +331,12 @@ class BrowserManager {
   }
 
   /** @param {import('playwright').Page} page */
-  async _requiereLogin(page) {
+  async _requiereLogin(page, destino = this._destinoBandeja()) {
     const { selectors } = this.config.bandeja;
 
-    // Señal más confiable en aplicativos ASP.NET: si al pedir la bandeja el
-    // servidor redirige a otra página (p. ej. Default.aspx), no hay sesión.
-    const rutaEsperada = new URL(this.config.bandeja.url).pathname.toLowerCase();
+    // Señal más confiable en aplicativos ASP.NET: si al pedir la página el
+    // servidor redirige a otra (p. ej. Default.aspx), no hay sesión.
+    const rutaEsperada = new URL(destino.url).pathname.toLowerCase();
     const rutaActual = new URL(page.url()).pathname.toLowerCase();
     if (rutaActual !== rutaEsperada) {
       this.logger.info(`Redirigido de ${rutaEsperada} a ${rutaActual}: se requiere login.`);
@@ -321,8 +351,14 @@ class BrowserManager {
         .then(() => etiqueta)
         .catch(() => null);
 
+    // El formulario de login a la vista manda sobre todo lo demás: en la
+    // página de consulta también hay campos de texto.
+    if (await page.locator(selectors.indicadorLogin).first().isVisible().catch(() => false)) {
+      return true;
+    }
+
     let resultado = await Promise.race([
-      esperarSelector(selectors.tabla, 'bandeja'),
+      esperarSelector(destino.listo, 'bandeja'),
       esperarSelector(selectors.indicadorLogin, 'login'),
     ]);
 
@@ -336,7 +372,7 @@ class BrowserManager {
       try {
         await page.reload({ waitUntil: 'domcontentloaded', timeout: this.config.browser.timeoutMs });
         resultado = await Promise.race([
-          esperarSelector(selectors.tabla, 'bandeja'),
+          esperarSelector(destino.listo, 'bandeja'),
           esperarSelector(selectors.indicadorLogin, 'login'),
         ]);
       } catch {

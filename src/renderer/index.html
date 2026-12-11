@@ -358,9 +358,10 @@
       <h2>Informe de actividades</h2>
       <p class="modal-texto">
         Arma el Word en el formato GA-FT-018 (membrete de edis y essent) con los
-        trámites que quedan hoy en su bandeja: el conteo por tipo de trámite y
-        la relación completa con su fecha de asignación. Sincronice antes para
-        que la bandeja esté al día.
+        trámites que quedan en su bandeja: el conteo por tipo de trámite y la
+        relación con su NPN y fecha de asignación. Los trámites son los de la
+        última sincronización; el NPN se consulta en edis por "Consulta
+        trámite", así que no hace falta tener permiso para ver la bandeja.
       </p>
       <div class="ficha-campos">
         <label>A nombre de
@@ -370,6 +371,14 @@
           <input id="informe-cedula" type="text" placeholder="1003393612" />
         </label>
       </div>
+      <label class="ter-check">
+        <input id="informe-consultar-npn" type="checkbox" checked />
+        Consultar en edis el NPN de los trámites que no lo tengan guardado
+      </label>
+      <label class="ter-check">
+        <input id="informe-consultar-todos" type="checkbox" />
+        Volver a consultar el NPN de todos (más lento)
+      </label>
       <label>Texto adicional (opcional, va antes de la firma)
         <textarea id="informe-observaciones" rows="4"
           placeholder="Por ejemplo: trámites que requieren visita, labores de campo, etc. Cada línea es un párrafo."></textarea>

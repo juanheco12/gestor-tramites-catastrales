@@ -871,15 +871,26 @@ document.getElementById('informe-generar').addEventListener('click', async () =>
       nombre,
       cedula,
       observaciones: document.getElementById('informe-observaciones').value,
+      consultarNpn:
+        document.getElementById('informe-consultar-npn').checked ||
+        document.getElementById('informe-consultar-todos').checked,
+      consultarTodos: document.getElementById('informe-consultar-todos').checked,
     });
     if (!r.ok) {
       informeEstado.style.color = 'var(--color-error)';
       informeEstado.textContent = `No se pudo generar: ${r.error}`;
       return;
     }
-    const resumen = `Informe generado: ${r.enBandeja} trámite(s) en bandeja de ${r.tipos} tipo(s).`;
-    informeEstado.textContent = resumen;
-    mostrarEstado('exito', `${resumen} Archivo: ${r.ruta}`);
+    const partes = [`Informe generado: ${r.enBandeja} trámite(s) en bandeja de ${r.tipos} tipo(s).`];
+    if (r.consulta.consultados > 0) {
+      partes.push(`NPN consultados en edis: ${r.consulta.encontrados} de ${r.consulta.consultados}.`);
+    }
+    if (r.sinNpnEnInforme.length > 0) {
+      informeEstado.style.color = 'var(--color-error)';
+      partes.push(`Sin NPN (van con "—"): ${r.sinNpnEnInforme.join(', ')}.`);
+    }
+    informeEstado.textContent = partes.join(' ');
+    mostrarEstado(r.sinNpnEnInforme.length > 0 ? 'progreso' : 'exito', `${partes.join(' ')} Archivo: ${r.ruta}`);
   } finally {
     boton.disabled = false;
   }
@@ -2102,6 +2113,9 @@ document.getElementById('btn-cerrar-sesion').addEventListener('click', () => {
 window.bandejaApi.onProgreso((datos) => {
   if (datos.evento === 'migracion') {
     if (migrarEstado) migrarEstado.textContent = datos.mensaje;
+    mostrarEstado('progreso', datos.mensaje);
+  } else if (datos.evento === 'informe') {
+    if (informeEstado) informeEstado.textContent = datos.mensaje;
     mostrarEstado('progreso', datos.mensaje);
   } else if (datos.evento === 'predios') {
     if (prediosEstado) prediosEstado.textContent = datos.mensaje;

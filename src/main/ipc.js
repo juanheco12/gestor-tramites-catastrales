@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { ipcMain, shell, dialog, app } = require('electron');
 const { autoUpdater } = require('electron-updater');
+const { npnDe } = require('../services/InformeService');
 
 const CANALES = {
   SINCRONIZAR: 'bandeja:sincronizar',
@@ -505,7 +506,7 @@ function registrarIpc(contenedor, obtenerVentana) {
               hechas: 0,
               total: seleccionados.length,
             });
-            page = await syncService.browserManager.abrirBandejaAutenticada({ interactivo: false });
+            page = await syncService.browserManager.abrirConsultaAutenticada({ interactivo: false });
           } catch (error) {
             motivoSinNavegador = error.message.split('\n')[0];
             logger.warn(`Actas en lote: sin navegador (${motivoSinNavegador}).`);
@@ -618,7 +619,7 @@ function registrarIpc(contenedor, obtenerVentana) {
         // mientras se consulta el trámite para el acta.
         syncService.enEjecucion = true;
         try {
-          const page = await syncService.browserManager.abrirBandejaAutenticada({
+          const page = await syncService.browserManager.abrirConsultaAutenticada({
             interactivo: false,
           });
           const leido = await leerInteresado(page, tramite.numero_tramite);
@@ -718,7 +719,7 @@ function registrarIpc(contenedor, obtenerVentana) {
           hechas: 0,
           total: lista.length,
         });
-        let page = await syncService.browserManager.abrirBandejaAutenticada({ interactivo: false });
+        let page = await syncService.browserManager.abrirConsultaAutenticada({ interactivo: false });
 
         for (let i = 0; i < lista.length; i++) {
           const radicado = lista[i];
@@ -795,7 +796,7 @@ function registrarIpc(contenedor, obtenerVentana) {
             logger.warn(`NPN: 8 fallos seguidos; se reabre la sesión (intento ${reabiertos}).`);
             try {
               await syncService.browserManager.cerrar().catch(() => {});
-              page = await syncService.browserManager.abrirBandejaAutenticada({ interactivo: false });
+              page = await syncService.browserManager.abrirConsultaAutenticada({ interactivo: false });
             } catch (error) {
               logger.error(`NPN: no se pudo reabrir la sesión: ${error.message}`);
               break;
@@ -828,13 +829,67 @@ function registrarIpc(contenedor, obtenerVentana) {
 
   ipcMain.handle(CANALES.INFORME_ACTIVIDADES, async (_evento, opciones = {}) => {
     try {
+      // NPN por trámite desde "Consulta trámite" de edis: no depende de tener
+      // permiso para ver la bandeja. Lo encontrado se guarda en el trámite
+      // para que el próximo informe no tenga que volver a consultarlo.
+      const consulta = { consultados: 0, encontrados: 0, sinNpn: [] };
+      if (opciones.consultarNpn) {
+        const pendientes = gestionRepository
+          .listarConGestion({ limite: 100000 })
+          .filter((t) => t.presente_en_bandeja)
+          .filter((t) => opciones.consultarTodos || !npnDe(t));
+        if (pendientes.length > 0) {
+          if (syncService.enEjecucion) {
+            return {
+              ok: false,
+              error: 'Hay una sincronización o consulta en curso. Espere a que termine e intente de nuevo.',
+            };
+          }
+          syncService.enEjecucion = true;
+          try {
+            notificar('informe', { mensaje: `Abriendo edis para consultar ${pendientes.length} NPN...` });
+            const page = await syncService.browserManager.abrirConsultaAutenticada({ interactivo: true });
+            const guardar = database.conexion.prepare(
+              "UPDATE tramites SET datos_extra = json_set(COALESCE(NULLIF(datos_extra, ''), '{}'), '$.npn', ?) WHERE id = ?"
+            );
+            for (let i = 0; i < pendientes.length; i++) {
+              const t = pendientes[i];
+              notificar('informe', {
+                mensaje: `Consultando NPN ${i + 1} de ${pendientes.length} (${t.numero_tramite})...`,
+              });
+              consulta.consultados++;
+              const datosEdis = await syncService.consultaTramite
+                .consultar(page, t.numero_tramite, { esperarNpn: true })
+                .catch(() => null);
+              if (datosEdis && datosEdis.npn) {
+                guardar.run(datosEdis.npn, t.id);
+                consulta.encontrados++;
+              } else {
+                consulta.sinNpn.push(t.numero_tramite);
+              }
+            }
+          } finally {
+            syncService.enEjecucion = false;
+            await syncService.browserManager.cerrar().catch(() => {});
+          }
+        }
+      }
+
+      notificar('informe', { mensaje: 'Armando el Word...' });
       const { ruta, datos } = await contenedor.informeService.generar({
         nombre: opciones.nombre,
         cedula: opciones.cedula,
         observaciones: opciones.observaciones,
       });
       shell.openPath(ruta);
-      return { ok: true, ruta, enBandeja: datos.total, tipos: datos.porClase.length };
+      return {
+        ok: true,
+        ruta,
+        enBandeja: datos.total,
+        tipos: datos.porClase.length,
+        consulta,
+        sinNpnEnInforme: datos.bandeja.filter((t) => !t.npn).map((t) => t.numero_tramite),
+      };
     } catch (error) {
       logger.error(`IPC informe de actividades: ${error.message}`);
       return { ok: false, error: error.message };
